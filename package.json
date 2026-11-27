@@ -1,0 +1,14 @@
+{
+  "name": "vaachak",
+  "version": "1.0.0",
+  "description": "Oral reading fluency check for government school teachers in India, using Wispr Flow speech-to-text and simple rule-based scoring.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/scoring.test.js"
+  }
+}

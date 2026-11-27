@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="Vaachak helps teachers check how well children read aloud in Hindi, Telugu and English.">
+  <title>Vaachak · Reading Check</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand" aria-label="Vaachak home">
+      <img src="/icon.svg" alt="" width="34" height="34">
+      <span class="brand-name">Vaachak</span>
+    </a>
+    <span class="tagline">वाचक · వాచక · Reading check</span>
+  </header>
+
+  <main id="app" tabindex="-1">
+    <p class="loading">Loading…</p>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/" data-tab="students">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>Students</span>
+    </a>
+    <a href="#/practice" data-tab="practice">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/></svg>
+      <span>Practice</span>
+    </a>
+    <a href="#/class" data-tab="class">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-3M13 17V9M18 17V5"/></svg>
+      <span>Class</span>
+    </a>
+  </nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>Vaachak needs JavaScript turned on.</noscript>
+</body>
+</html>
