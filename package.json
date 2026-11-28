@@ -1,7 +1,7 @@
 {
   "name": "vaachak",
   "version": "1.0.0",
-  "description": "Oral reading fluency check for government school teachers in India, using Wispr Flow speech-to-text and simple rule-based scoring.",
+  "description": "Oral reading fluency check for government school teachers in India, using Wispr Flow speech-to-text (through an MCP server) and simple rule-based scoring.",
   "type": "module",
   "private": true,
   "engines": {
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/scoring.test.js"
+    "mcp": "node mcp/stdio.js",
+    "test": "node --test test/scoring.test.js test/mcp.test.js"
   }
 }

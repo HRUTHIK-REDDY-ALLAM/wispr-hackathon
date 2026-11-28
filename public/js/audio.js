@@ -198,7 +198,7 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-/** Sends a recording to our backend, which forwards it to Wispr Flow. */
+/** Sends a recording to our backend, which transcribes it with Wispr Flow through the Vaachak MCP server. */
 export async function transcribe(base64, language) {
   let res;
   try {

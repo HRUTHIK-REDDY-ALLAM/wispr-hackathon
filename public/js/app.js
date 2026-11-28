@@ -8,6 +8,7 @@ import * as store from './storage.js';
 
 const app = document.getElementById('app');
 let speechServiceReady = true;
+let speechServiceMessage = ''; // why it is not ready, from /api/health
 let leaveScreen = null; // cleanup for the current screen (e.g. stop the microphone)
 
 // ---------- Small helpers ----------
@@ -68,7 +69,10 @@ function needsHelp(student) {
 
 function speechBanner() {
   if (speechServiceReady) return '';
-  return `<div class="banner warn">${icon('alert')}<span>The speech service is not set up yet, so recordings cannot be scored. Add <code>WISPR_API_KEY</code> to the server's <code>.env</code> file and restart it.</span></div>`;
+  const why = speechServiceMessage
+    ? esc(speechServiceMessage)
+    : "The speech service is not set up yet. Add <code>WISPR_API_KEY</code> to the MCP server's <code>.env</code> file and restart it.";
+  return `<div class="banner warn">${icon('alert')}<span>Recordings cannot be scored right now. ${why}</span></div>`;
 }
 
 // Per-device preferences (text size, last practice language).
@@ -698,7 +702,7 @@ router();
 
 fetch('/api/health')
   .then((r) => r.json())
-  .then((d) => { speechServiceReady = Boolean(d.speechServiceReady); })
+  .then((d) => { speechServiceReady = Boolean(d.speechServiceReady); speechServiceMessage = d.speechServiceMessage || ''; })
   .catch(() => { speechServiceReady = false; })
   .finally(() => {
     // Only redraw screens that show the banner and have nothing in progress.

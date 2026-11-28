@@ -2,7 +2,7 @@
 
 A simple, mobile-friendly web app that helps government school teachers in India check how well children read aloud, in **Hindi, Telugu and English**.
 
-- **Speech-to-text:** only the [Wispr Flow API](https://api-docs.wisprflow.ai/). No other AI service is used.
+- **Speech-to-text:** only the [Wispr Flow API](https://api-docs.wisprflow.ai/), offered to the app as a tool on Vaachak's own **MCP server** (Model Context Protocol). No other AI service is used.
 - **Scoring:** plain rules in code (text normalisation, edit distance and word-by-word alignment).
 - **Text-to-speech:** the browser's built-in voice (questions and the result summary).
 
@@ -25,14 +25,16 @@ Needs **Node.js 20.12 or newer**. There are no npm packages to install.
 
 ```bash
 cp .env.example .env        # then put your Wispr Flow key in .env
-npm start                   # http://localhost:3000
-npm test                    # scoring unit tests
+npm start                   # web app at http://localhost:3000, MCP server at /mcp
+npm test                    # scoring and MCP unit tests
 ```
 
 `.env`:
 
 ```
-WISPR_API_KEY=fl-your-key-here
+WISPR_API_KEY=fl-your-key-here   # read only by the MCP server
+MCP_AUTH_TOKEN=                  # optional: bearer token for /mcp (see below)
+MCP_SERVER_URL=                  # optional: use an MCP server running elsewhere
 PORT=3000
 ```
 
@@ -46,18 +48,67 @@ cloudflared tunnel --url http://localhost:3000
 
 Open the HTTPS link in Chrome on the phone and use **Add to Home screen** for an app-like icon.
 
-## How Wispr Flow is used
+## Architecture: Wispr Flow through MCP
+
+```
+browser ──POST /api/transcribe──▶ web backend ──MCP tools/call──▶ Vaachak MCP server ──▶ Wispr Flow API
+         { audio, language }      (MCP client)   transcribe_reading   (holds WISPR_API_KEY)
+```
+
+The web backend never calls Wispr Flow itself. It is an **MCP client**: it calls the `transcribe_reading` tool on Vaachak's **MCP server**, and only that server holds the Wispr key and talks to Wispr Flow. The same server can be used by any other MCP client (Claude, an IDE, an agent).
 
 1. The browser records with `MediaRecorder`, decodes the audio, resamples it to **16 kHz mono 16-bit PCM WAV** and base64-encodes it.
-2. The browser sends `{ audio, language }` to this app’s backend (`POST /api/transcribe`). The browser never sees the API key.
-3. The backend exchanges the org key (`fl-…`) for a short-lived client token (`POST /api/v1/dash/generate_access_token`, cached until it expires) and calls
+2. The browser sends `{ audio, language }` to the web backend (`POST /api/transcribe`). The browser never sees any key.
+3. The backend's MCP client ([`mcp/client.js`](mcp/client.js)) calls the tool over MCP (JSON-RPC 2.0, Streamable HTTP):
+   ```json
+   { "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+     "params": { "name": "transcribe_reading", "arguments": { "audio_base64": "<base64 wav>", "language": "te" } } }
+   ```
+4. The MCP server ([`mcp/server.js`](mcp/server.js)) checks the language and audio format, then ([`mcp/wispr.js`](mcp/wispr.js)) exchanges the org key (`fl-…`) for a short-lived client token (`POST /api/v1/dash/generate_access_token`, cached until it expires) and calls
    `POST https://platform-api.wisprflow.ai/api/v1/dash/client_api` with:
    ```json
    { "audio": "<base64 wav>", "language": ["te"], "context": { "app": { "name": "Vaachak", "type": "other" }, "dictionary_context": [] } }
    ```
-4. **The passage text is never sent** (no dictionary words, no textbox or page content), so the transcript reflects what the child actually said.
+   The tool returns `{ "text", "detected_language", "processing_ms" }`.
+5. **The passage text is never sent** (no dictionary words, no textbox or page content), so the transcript reflects what the child actually said.
 
-If the recording is silent, the app says so and does not call Wispr. The backend checks the language code and audio format, limits the body size, and rate-limits requests per IP.
+If the recording is silent, the app says so and does not call the server. The backend limits the body size and rate-limits requests per IP.
+
+### MCP tools
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `transcribe_reading` | `audio_base64` (16 kHz WAV, base64), `language` (`hi`, `te` or `en`) | `text`, `detected_language`, `processing_ms` |
+| `speech_service_status` | none | `ready`, `message` (used by `/api/health` and the app's warning banner) |
+
+The server is hand-written (no SDK, still zero npm packages). It supports MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and two transports:
+
+- **Streamable HTTP** at `POST /mcp`, inside the web server. Every request needs `Authorization: Bearer <MCP_AUTH_TOKEN>`. If `MCP_AUTH_TOKEN` is empty, a random token is made at startup, so `/mcp` can only be used by the web app itself. Set the token to let other MCP clients connect.
+- **stdio**, for clients that start a local process: `npm run mcp` (or `node mcp/stdio.js`). It reads `WISPR_API_KEY` from this folder's `.env`.
+
+To run the MCP server apart from the web app (for example one MCP server shared by many schools' web apps), run Vaachak with `WISPR_API_KEY` and `MCP_AUTH_TOKEN` on the speech server, and set `MCP_SERVER_URL=https://<that host>/mcp` and the same `MCP_AUTH_TOKEN` on the web app. The web app then needs no Wispr key.
+
+### Use the tools from Claude
+
+Claude Code, over stdio:
+
+```bash
+claude mcp add vaachak -- node /full/path/to/vaachak/mcp/stdio.js
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "vaachak": { "command": "node", "args": ["C:/full/path/to/vaachak/mcp/stdio.js"] } } }
+```
+
+Over HTTP, with `MCP_AUTH_TOKEN` set in `.env`:
+
+```bash
+claude mcp add --transport http vaachak http://localhost:3000/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
+```
+
+**Not the same as Wispr's own MCP server.** Wispr Flow also offers an MCP server (`https://api.wisprflow.ai/connect/mcp`), but it is read-only access to a user's Notetaker meetings, notes and calendar, signed in through the browser, and it has no tool that turns audio into text. Vaachak needs speech-to-text, so it runs its own MCP server around the Wispr Flow Voice Interface API.
 
 ## How scoring works (no AI)
 
@@ -82,7 +133,12 @@ The WCPM targets are scaled for Hindi (×0.85) and Telugu (×0.65), because word
 ## Project layout
 
 ```
-server.js              backend: static files + /api/transcribe (Wispr Flow) + /api/health
+server.js              web backend: static files, /api/transcribe and /api/health (MCP client), hosts /mcp
+mcp/server.js          MCP server: tools, JSON-RPC handling, Streamable HTTP transport
+mcp/stdio.js           MCP server over stdio (npm run mcp)
+mcp/client.js          small MCP client used by the web backend
+mcp/wispr.js           Wispr Flow Voice Interface API (only the MCP server uses it)
+lib/http.js            JSON response and body helpers
 public/index.html      app shell
 public/css/style.css   mobile-first styles
 public/js/app.js       screens and flow
@@ -91,7 +147,8 @@ public/js/scoring.js   normalisation, alignment, WCPM, accuracy, level
 public/js/speech.js    browser text-to-speech
 public/js/data.js      passages, questions, practice sets, sample students
 public/js/storage.js   saves the class on the device (localStorage)
-test/scoring.test.js   unit tests (node --test)
+test/scoring.test.js   scoring unit tests (node --test)
+test/mcp.test.js       MCP server, transport and client tests (Wispr is faked)
 ```
 
 ## Notes and limits
