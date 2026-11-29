@@ -1,4 +1,4 @@
-// MCP server and client tests. Wispr Flow is replaced by a fake, so no network
+// MCP server and client tests. Groq is replaced by a fake, so no network
 // calls or API key are needed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ const mcp = createMcpServer({
   isConfigured: () => true,
   transcribe: async (audio, language) => {
     calls.push({ audio, language });
-    if (language === 'en') throw new Error('Wispr Flow error (500): boom');
+    if (language === 'en') throw new Error('Groq error (500): boom');
     return { text: 'नमस्ते बच्चो', detectedLanguage: language, processingMs: 12 };
   },
 });
@@ -35,7 +35,7 @@ test('initialize negotiates the protocol version and offers tools', async () => 
   const { result } = await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } });
   assert.equal(result.protocolVersion, '2025-03-26');
   assert.ok(result.capabilities.tools);
-  assert.equal(result.serverInfo.name, 'vaachak-wispr');
+  assert.equal(result.serverInfo.name, 'vaachak-speech');
 
   const unknown = await rpc('initialize', { protocolVersion: '1999-01-01' });
   assert.equal(unknown.result.protocolVersion, '2025-06-18');
@@ -58,7 +58,7 @@ test('JSON-RPC errors: unknown method, unknown tool, batches; notifications get 
   assert.deepEqual((await rpc('ping')).result, {});
 });
 
-test('transcribe_reading rejects bad input as a tool error, without calling Wispr', async () => {
+test('transcribe_reading rejects bad input as a tool error, without calling Groq', async () => {
   const before = calls.length;
   const badLang = await rpc('tools/call', { name: 'transcribe_reading', arguments: { audio_base64: WAV, language: 'fr' } });
   assert.equal(badLang.result.isError, true);
@@ -72,7 +72,7 @@ test('transcribe_reading reports a missing API key', async () => {
   const unset = createMcpServer({ isConfigured: () => false, transcribe: async () => assert.fail('should not call') });
   const r = await unset.handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'transcribe_reading', arguments: { audio_base64: WAV, language: 'hi' } } });
   assert.equal(r.result.isError, true);
-  assert.match(r.result.content[0].text, /WISPR_API_KEY/);
+  assert.match(r.result.content[0].text, /GROQ_API_KEY/);
 });
 
 test('HTTP transport requires the bearer token and POST', async () => {

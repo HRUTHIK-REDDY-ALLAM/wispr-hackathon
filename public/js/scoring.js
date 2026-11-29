@@ -210,7 +210,7 @@ export function decideLevel({ accuracy, wcpm, coverage, correct, answerCorrect, 
 /**
  * Scores a reading of a passage.
  * @param {object} passage   { text, language, grade }
- * @param {string} transcript what Wispr Flow heard
+ * @param {string} transcript what the speech model heard
  * @param {number} seconds    time the child spent reading
  */
 export function scoreReading(passage, transcript, seconds) {

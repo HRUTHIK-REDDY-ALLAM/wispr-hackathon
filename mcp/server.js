@@ -1,25 +1,25 @@
-// Vaachak MCP server: offers Wispr Flow speech-to-text as MCP tools, so the
+// Vaachak MCP server: offers Groq speech-to-text (Whisper) as MCP tools, so the
 // Vaachak web app (or any MCP client, such as Claude or an IDE) can turn a
-// child's reading into text without ever holding the Wispr API key.
+// child's reading into text without ever holding the Groq API key.
 //
 // MCP is JSON-RPC 2.0. This is a small hand-written server (no SDK) with two transports:
 //   - Streamable HTTP: createHttpHandler(), mounted at POST /mcp by ../server.js
 //   - stdio:           ./stdio.js, for clients that start a local process
 
 import { timingSafeEqual } from 'node:crypto';
-import * as wispr from './wispr.js';
+import * as groq from './groq.js';
 import { sendJson, readJsonBody } from '../lib/http.js';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const LANGUAGES = ['hi', 'te', 'en'];
-const SERVER_INFO = { name: 'vaachak-wispr', title: 'Vaachak speech-to-text (Wispr Flow)', version: '1.1.0' };
+const SERVER_INFO = { name: 'vaachak-speech', title: 'Vaachak speech-to-text (Groq Whisper)', version: '2.0.0' };
 
 const TOOLS = [
   {
     name: 'transcribe_reading',
     title: 'Transcribe a child reading aloud',
     description:
-      'Turns a recording of a child reading aloud into text with Wispr Flow speech-to-text. '
+      'Turns a recording of a child reading aloud into text with Groq speech-to-text (Whisper). '
       + 'Send only the audio and its language. Do not send the passage text: the transcript must show what the child actually said.',
     inputSchema: {
       type: 'object',
@@ -33,7 +33,7 @@ const TOOLS = [
     outputSchema: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'What Wispr Flow heard.' },
+        text: { type: 'string', description: 'What the speech model heard.' },
         detected_language: { type: 'string' },
         processing_ms: { type: ['number', 'null'] },
       },
@@ -44,7 +44,7 @@ const TOOLS = [
   {
     name: 'speech_service_status',
     title: 'Check the speech service',
-    description: 'Says whether Wispr Flow speech-to-text is set up on this server, so recordings can be transcribed.',
+    description: 'Says whether Groq speech-to-text is set up on this server, so recordings can be transcribed.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     outputSchema: {
       type: 'object',
@@ -72,17 +72,17 @@ function recordingProblem(args) {
 
 /**
  * Creates the transport-independent MCP server. `transcribe` and `isConfigured`
- * default to the real Wispr Flow API and can be replaced in tests.
+ * default to the real Groq API and can be replaced in tests.
  */
-export function createMcpServer({ transcribe = wispr.transcribe, isConfigured = wispr.isConfigured } = {}) {
+export function createMcpServer({ transcribe = groq.transcribe, isConfigured = groq.isConfigured } = {}) {
   async function callTool(name, args) {
     if (name === 'speech_service_status') {
       const ready = isConfigured();
       return toolResult({
         ready,
         message: ready
-          ? 'Wispr Flow speech-to-text is set up.'
-          : 'The speech service is not set up. Add WISPR_API_KEY to the .env file of the MCP server and restart it.',
+          ? 'Groq speech-to-text is set up.'
+          : 'The speech service is not set up. Add GROQ_API_KEY to the .env file of the MCP server and restart it.',
       });
     }
 
@@ -90,7 +90,7 @@ export function createMcpServer({ transcribe = wispr.transcribe, isConfigured = 
     const problem = recordingProblem(args);
     if (problem) return toolError(problem);
     if (!isConfigured()) {
-      return toolError('The speech service is not set up. Add WISPR_API_KEY to the .env file on the server.');
+      return toolError('The speech service is not set up. Add GROQ_API_KEY to the .env file on the server.');
     }
     try {
       const r = await transcribe(args.audio_base64, args.language);

@@ -71,7 +71,7 @@ function speechBanner() {
   if (speechServiceReady) return '';
   const why = speechServiceMessage
     ? esc(speechServiceMessage)
-    : "The speech service is not set up yet. Add <code>WISPR_API_KEY</code> to the MCP server's <code>.env</code> file and restart it.";
+    : "The speech service is not set up yet. Add <code>GROQ_API_KEY</code> to the MCP server's <code>.env</code> file and restart it.";
   return `<div class="banner warn">${icon('alert')}<span>Recordings cannot be scored right now. ${why}</span></div>`;
 }
 
@@ -98,7 +98,7 @@ async function keepAwake(on) {
 
 /**
  * Shows a big mic button. Tap to record, tap again (or wait for the time limit)
- * to stop. The audio is sent to Wispr Flow, then `onText(text, recording)` runs.
+ * to stop. The audio is sent to Groq speech-to-text, then `onText(text, recording)` runs.
  */
 function micPanel(dock, { language, maxSeconds, prompt, onText, allowEmpty = false }) {
   let recorder = null;
@@ -128,7 +128,7 @@ function micPanel(dock, { language, maxSeconds, prompt, onText, allowEmpty = fal
   };
 
   async function start() {
-    if (!speechServiceReady) return fail('The speech service is not set up. Ask the administrator to add the Wispr Flow API key.');
+    if (!speechServiceReady) return fail('The speech service is not set up. Ask the administrator to add the Groq API key.');
     stopSpeaking();
     recorder = new Recorder({
       maxSeconds,
@@ -159,7 +159,7 @@ function micPanel(dock, { language, maxSeconds, prompt, onText, allowEmpty = fal
     try {
       const rec = await recorder.stop();
       if (!rec.hasSpeech) throw new Error('We could not hear anything. Check the microphone, then speak a little louder.');
-      scoring('Turning speech into text with Wispr Flow…');
+      scoring('Turning speech into text…');
       const text = (await transcribe(rec.base64, language)).trim();
       if (!text && !allowEmpty) throw new Error('No words were recognised. Please try again and speak clearly.');
       if (!text && allowEmpty) {

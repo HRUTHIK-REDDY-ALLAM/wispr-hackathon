@@ -2,7 +2,7 @@
 
 A simple, mobile-friendly web app that helps government school teachers in India check how well children read aloud, in **Hindi, Telugu and English**.
 
-- **Speech-to-text:** only the [Wispr Flow API](https://api-docs.wisprflow.ai/), offered to the app as a tool on Vaachak's own **MCP server** (Model Context Protocol). No other AI service is used.
+- **Speech-to-text:** only [Groq's speech-to-text API](https://console.groq.com/docs/speech-to-text) (OpenAI's open Whisper model, hosted by Groq), offered to the app as a tool on Vaachak's own **MCP server** (Model Context Protocol). No other AI service is used.
 - **Scoring:** plain rules in code (text normalisation, edit distance and word-by-word alignment).
 - **Text-to-speech:** the browser's built-in voice (questions and the result summary).
 
@@ -24,7 +24,7 @@ A simple, mobile-friendly web app that helps government school teachers in India
 Needs **Node.js 20.12 or newer**. There are no npm packages to install.
 
 ```bash
-cp .env.example .env        # then put your Wispr Flow key in .env
+cp .env.example .env        # then put your Groq API key in .env
 npm start                   # web app at http://localhost:3000, MCP server at /mcp
 npm test                    # scoring and MCP unit tests
 ```
@@ -32,15 +32,18 @@ npm test                    # scoring and MCP unit tests
 `.env`:
 
 ```
-WISPR_API_KEY=fl-your-key-here   # read only by the MCP server
+GROQ_API_KEY=gsk_your-key-here   # read only by the MCP server
+GROQ_STT_MODEL=whisper-large-v3  # optional
 MCP_AUTH_TOKEN=                  # optional: bearer token for /mcp (see below)
 MCP_SERVER_URL=                  # optional: use an MCP server running elsewhere
 PORT=3000
 ```
 
+Get a Groq API key at [console.groq.com/keys](https://console.groq.com/keys) (free tier available). The key starts with `gsk_` and is shown only once.
+
 ### On an Android phone
 
-Browsers only allow the microphone on **HTTPS** (or `localhost`). To use a phone, either deploy the app to any Node host with HTTPS (Render, Railway, Fly.io, a VM behind Caddy/Nginx) and set `WISPR_API_KEY` there, or open a temporary HTTPS tunnel to your laptop, for example:
+Browsers only allow the microphone on **HTTPS** (or `localhost`). To use a phone, either deploy the app to any Node host with HTTPS (Render, Railway, Fly.io, a VM behind Caddy/Nginx) and set `GROQ_API_KEY` there, or open a temporary HTTPS tunnel to your laptop, for example:
 
 ```bash
 cloudflared tunnel --url http://localhost:3000
@@ -48,14 +51,14 @@ cloudflared tunnel --url http://localhost:3000
 
 Open the HTTPS link in Chrome on the phone and use **Add to Home screen** for an app-like icon.
 
-## Architecture: Wispr Flow through MCP
+## Architecture: Groq speech-to-text through MCP
 
 ```
-browser ──POST /api/transcribe──▶ web backend ──MCP tools/call──▶ Vaachak MCP server ──▶ Wispr Flow API
-         { audio, language }      (MCP client)   transcribe_reading   (holds WISPR_API_KEY)
+browser ──POST /api/transcribe──▶ web backend ──MCP tools/call──▶ Vaachak MCP server ──▶ Groq API (Whisper)
+         { audio, language }      (MCP client)   transcribe_reading   (holds GROQ_API_KEY)
 ```
 
-The web backend never calls Wispr Flow itself. It is an **MCP client**: it calls the `transcribe_reading` tool on Vaachak's **MCP server**, and only that server holds the Wispr key and talks to Wispr Flow. The same server can be used by any other MCP client (Claude, an IDE, an agent).
+The web backend never calls Groq itself. It is an **MCP client**: it calls the `transcribe_reading` tool on Vaachak's **MCP server**, and only that server holds the Groq key and talks to Groq. The same server can be used by any other MCP client (Claude, an IDE, an agent).
 
 1. The browser records with `MediaRecorder`, decodes the audio, resamples it to **16 kHz mono 16-bit PCM WAV** and base64-encodes it.
 2. The browser sends `{ audio, language }` to the web backend (`POST /api/transcribe`). The browser never sees any key.
@@ -64,13 +67,13 @@ The web backend never calls Wispr Flow itself. It is an **MCP client**: it calls
    { "jsonrpc": "2.0", "id": 2, "method": "tools/call",
      "params": { "name": "transcribe_reading", "arguments": { "audio_base64": "<base64 wav>", "language": "te" } } }
    ```
-4. The MCP server ([`mcp/server.js`](mcp/server.js)) checks the language and audio format, then ([`mcp/wispr.js`](mcp/wispr.js)) exchanges the org key (`fl-…`) for a short-lived client token (`POST /api/v1/dash/generate_access_token`, cached until it expires) and calls
-   `POST https://platform-api.wisprflow.ai/api/v1/dash/client_api` with:
-   ```json
-   { "audio": "<base64 wav>", "language": ["te"], "context": { "app": { "name": "Vaachak", "type": "other" }, "dictionary_context": [] } }
+4. The MCP server ([`mcp/server.js`](mcp/server.js)) checks the language and audio format, then ([`mcp/groq.js`](mcp/groq.js)) uploads the WAV to
+   `POST https://api.groq.com/openai/v1/audio/transcriptions` as a multipart form with:
+   ```
+   file=reading.wav  model=whisper-large-v3  language=te  response_format=json  temperature=0
    ```
    The tool returns `{ "text", "detected_language", "processing_ms" }`.
-5. **The passage text is never sent** (no dictionary words, no textbox or page content), so the transcript reflects what the child actually said.
+5. **The passage text is never sent** (no `prompt` or hint words), so the transcript reflects what the child actually said.
 
 If the recording is silent, the app says so and does not call the server. The backend limits the body size and rate-limits requests per IP.
 
@@ -84,9 +87,9 @@ If the recording is silent, the app says so and does not call the server. The ba
 The server is hand-written (no SDK, still zero npm packages). It supports MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and two transports:
 
 - **Streamable HTTP** at `POST /mcp`, inside the web server. Every request needs `Authorization: Bearer <MCP_AUTH_TOKEN>`. If `MCP_AUTH_TOKEN` is empty, a random token is made at startup, so `/mcp` can only be used by the web app itself. Set the token to let other MCP clients connect.
-- **stdio**, for clients that start a local process: `npm run mcp` (or `node mcp/stdio.js`). It reads `WISPR_API_KEY` from this folder's `.env`.
+- **stdio**, for clients that start a local process: `npm run mcp` (or `node mcp/stdio.js`). It reads `GROQ_API_KEY` from this folder's `.env`.
 
-To run the MCP server apart from the web app (for example one MCP server shared by many schools' web apps), run Vaachak with `WISPR_API_KEY` and `MCP_AUTH_TOKEN` on the speech server, and set `MCP_SERVER_URL=https://<that host>/mcp` and the same `MCP_AUTH_TOKEN` on the web app. The web app then needs no Wispr key.
+To run the MCP server apart from the web app (for example one MCP server shared by many schools' web apps), run Vaachak with `GROQ_API_KEY` and `MCP_AUTH_TOKEN` on the speech server, and set `MCP_SERVER_URL=https://<that host>/mcp` and the same `MCP_AUTH_TOKEN` on the web app. The web app then needs no Groq key.
 
 ### Use the tools from Claude
 
@@ -108,7 +111,7 @@ Over HTTP, with `MCP_AUTH_TOKEN` set in `.env`:
 claude mcp add --transport http vaachak http://localhost:3000/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
 
-**Not the same as Wispr's own MCP server.** Wispr Flow also offers an MCP server (`https://api.wisprflow.ai/connect/mcp`), but it is read-only access to a user's Notetaker meetings, notes and calendar, signed in through the browser, and it has no tool that turns audio into text. Vaachak needs speech-to-text, so it runs its own MCP server around the Wispr Flow Voice Interface API.
+**Switching speech service** only means changing [`mcp/groq.js`](mcp/groq.js): the MCP tools, the web app and the scoring stay the same.
 
 ## How scoring works (no AI)
 
@@ -137,7 +140,7 @@ server.js              web backend: static files, /api/transcribe and /api/healt
 mcp/server.js          MCP server: tools, JSON-RPC handling, Streamable HTTP transport
 mcp/stdio.js           MCP server over stdio (npm run mcp)
 mcp/client.js          small MCP client used by the web backend
-mcp/wispr.js           Wispr Flow Voice Interface API (only the MCP server uses it)
+mcp/groq.js            Groq speech-to-text API (only the MCP server uses it)
 lib/http.js            JSON response and body helpers
 public/index.html      app shell
 public/css/style.css   mobile-first styles
@@ -148,11 +151,12 @@ public/js/speech.js    browser text-to-speech
 public/js/data.js      passages, questions, practice sets, sample students
 public/js/storage.js   saves the class on the device (localStorage)
 test/scoring.test.js   scoring unit tests (node --test)
-test/mcp.test.js       MCP server, transport and client tests (Wispr is faked)
+test/mcp.test.js       MCP server, transport and client tests (Groq is faked)
 ```
 
 ## Notes and limits
 
 - Student data is stored only on the teacher’s phone (localStorage). Use **Download CSV** to keep a copy.
-- Wispr Flow formats its transcripts (punctuation, capitals, digits), and the normaliser undoes this. Because it is a dictation tool, it may sometimes tidy a child’s small slips.
+- Whisper formats its transcripts (punctuation, capitals, sometimes digits), and the normaliser undoes this. Like most speech models it leans towards fluent language, so it may sometimes tidy a child’s small slips. Telugu accuracy is lower than Hindi and English; `whisper-large-v3` is used for this reason.
+- Groq's free tier has per-minute and per-day limits. A busy class may hit them; the app then asks the teacher to try again in a minute.
 - Some phones have no Telugu or Hindi text-to-speech voice. The app then asks the teacher to read the question aloud.

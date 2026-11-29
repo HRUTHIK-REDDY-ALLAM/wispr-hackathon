@@ -1,7 +1,7 @@
 {
   "name": "vaachak",
   "version": "1.0.0",
-  "description": "Oral reading fluency check for government school teachers in India, using Wispr Flow speech-to-text (through an MCP server) and simple rule-based scoring.",
+  "description": "Oral reading fluency check for government school teachers in India, using Groq Whisper speech-to-text (through an MCP server) and simple rule-based scoring.",
   "type": "module",
   "private": true,
   "engines": {

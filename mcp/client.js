@@ -1,5 +1,5 @@
 // Small MCP client (Streamable HTTP transport, no SDK). The Vaachak web backend
-// uses it to call the Vaachak MCP server's tools instead of calling Wispr Flow
+// uses it to call the Vaachak MCP server's tools instead of calling Groq
 // itself. It works with the stateless server in ./server.js and with servers
 // that use sessions (Mcp-Session-Id) or answer with a server-sent event stream.
 

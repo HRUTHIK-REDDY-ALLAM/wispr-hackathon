@@ -1,5 +1,5 @@
 // Microphone recording and conversion to 16 kHz mono 16-bit WAV (base64),
-// the format the Wispr Flow API expects.
+// the format the speech-to-text service expects.
 
 const TARGET_RATE = 16000;
 
@@ -198,7 +198,7 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-/** Sends a recording to our backend, which transcribes it with Wispr Flow through the Vaachak MCP server. */
+/** Sends a recording to our backend, which transcribes it with Groq through the Vaachak MCP server. */
 export async function transcribe(base64, language) {
   let res;
   try {

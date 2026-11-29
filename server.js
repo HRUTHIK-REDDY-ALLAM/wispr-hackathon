@@ -1,9 +1,9 @@
 // Vaachak backend: serves the web app and gets transcripts through MCP.
 //
-//   browser --POST /api/transcribe--> this backend --MCP tools/call--> Vaachak MCP server --> Wispr Flow API
+//   browser --POST /api/transcribe--> this backend --MCP tools/call--> Vaachak MCP server --> Groq API
 //
-// The MCP server (mcp/server.js) is the only part that talks to Wispr Flow and
-// holds WISPR_API_KEY. By default it runs inside this process at /mcp; set
+// The MCP server (mcp/server.js) is the only part that talks to Groq and
+// holds GROQ_API_KEY. By default it runs inside this process at /mcp; set
 // MCP_SERVER_URL to use one running somewhere else. No other AI service is used.
 // Zero npm dependencies (Node 20.12+).
 
@@ -67,7 +67,7 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
-// A small per-IP limit so an exposed server cannot burn through the Wispr quota.
+// A small per-IP limit so an exposed server cannot burn through the Groq quota.
 const hits = new Map();
 function rateLimited(ip, limit = 40, windowMs = 60_000) {
   const now = Date.now();
@@ -77,7 +77,7 @@ function rateLimited(ip, limit = 40, windowMs = 60_000) {
   return recent.length > limit;
 }
 
-// The browser sends { audio, language }. The MCP tool checks both and calls Wispr Flow.
+// The browser sends { audio, language }. The MCP tool checks both and calls Groq.
 async function handleTranscribe(req, res) {
   if (rateLimited(req.socket.remoteAddress || 'unknown')) {
     return sendJson(res, 429, { error: 'Too many recordings in a minute. Please wait a moment.' });
