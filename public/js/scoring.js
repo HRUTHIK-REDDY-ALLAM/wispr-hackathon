@@ -57,8 +57,14 @@ export function normalizeWord(raw, lang = 'en') {
   // Half nasal consonant before another consonant -> anusvara (हिन्दी / हिंदी)
   w = w.replace(/[ङञणनम]्(?=[क-ह])/g, 'ं');
   w = w.replace(/[ఙఞణనమ]్(?=[క-హ])/g, 'ం');
+  // य-spellings of vowels after a letter: गयी / गई, लिये / लिए, हुये / हुए
+  w = w.replace(/(?<=[ऀ-ॿ])यी/g, 'ई').replace(/(?<=[ऀ-ॿ])ये/g, 'ए');
   w = foldChars(w);
   w = w.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+  // A nasal at the end of a Hindi word is often dropped or added (है / हैं, में / मे).
+  w = w.replace(/ं$/, '');
+  // Old and spoken Telugu endings: పుస్తకము / పుస్తకం
+  w = w.replace(/ము$/, 'ం');
   // Devanagari / Telugu digits -> ASCII, then digits -> number words
   w = w.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
        .replace(/[౦-౯]/g, (d) => String(d.charCodeAt(0) - 0x0C66));
@@ -143,6 +149,16 @@ export function alignWords(expected, spoken) {
     const longest = Math.max([...expected[i]].length, [...spoken[j]].length);
     return 0.5 + 0.5 * Math.min(1, editDistance(expected[i], spoken[j]) / longest);
   }));
+  // Speech-to-text often splits or joins words differently from the book
+  // (के लिए / केलिए, Telugu compounds). Such a word read in full is correct.
+  // split(i, j): passage word i was heard as spoken words j-1 and j.
+  // joined(i, j): passage words i-1 and i were heard as spoken word j.
+  // Only the spacing differs, so the letters must match exactly (ignoring
+  // nasal signs, which a word drops at its end but keeps in the middle).
+  const loose = (w) => w.replace(/[ंం]/g, '');
+  const split = (i, j) => j >= 2 && loose(expected[i - 1]) === loose(spoken[j - 2] + spoken[j - 1]);
+  const joined = (i, j) => i >= 2 && loose(expected[i - 2] + expected[i - 1]) === loose(spoken[j - 1]);
+
   // dp[i][j] = cost of aligning first i passage words with first j spoken words
   const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i = 0; i <= n; i++) dp[i][0] = i;
@@ -153,6 +169,8 @@ export function alignWords(expected, spoken) {
         dp[i - 1][j - 1] + pair[i - 1][j - 1], // read (right or wrong)
         dp[i - 1][j] + 1, // passage word skipped
         dp[i][j - 1] + 1, // extra spoken word
+        split(i, j) ? dp[i - 1][j - 2] : Infinity,
+        joined(i, j) ? dp[i - 2][j - 1] : Infinity,
       );
     }
   }
@@ -167,6 +185,12 @@ export function alignWords(expected, spoken) {
     if (i > 0 && j > 0 && same(dp[i][j], dp[i - 1][j - 1] + pair[i - 1][j - 1])) {
       status[i - 1] = pair[i - 1][j - 1] === 0 ? 'correct' : 'wrong';
       heard[i - 1] = spoken[j - 1]; i--; j--;
+    } else if (i > 0 && j > 1 && split(i, j) && same(dp[i][j], dp[i - 1][j - 2])) {
+      status[i - 1] = 'correct';
+      heard[i - 1] = `${spoken[j - 2]} ${spoken[j - 1]}`; i--; j -= 2;
+    } else if (i > 1 && j > 0 && joined(i, j) && same(dp[i][j], dp[i - 2][j - 1])) {
+      status[i - 1] = 'correct'; status[i - 2] = 'correct';
+      heard[i - 1] = spoken[j - 1]; heard[i - 2] = spoken[j - 1]; i -= 2; j--;
     } else if (i > 0 && same(dp[i][j], dp[i - 1][j] + 1)) {
       status[i - 1] = 'skipped'; i--;
     } else {

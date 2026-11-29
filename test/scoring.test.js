@@ -136,3 +136,37 @@ test('practice checks: letters, words and sentences', () => {
   assert.ok(checkPractice({ text: 'The sun is hot.' }, 'sentence', 'the sun is hot', 'en').pass);
   assert.ok(!checkPractice({ text: 'The sun is hot.' }, 'sentence', 'the moon', 'en').pass);
 });
+
+// ---------- Hindi and Telugu speech-to-text spellings ----------
+
+test('Hindi spellings that speech-to-text writes differently still match', () => {
+  for (const [book, heard] of [['गई', 'गयी'], ['लिए', 'लिये'], ['हुए', 'हुये'], ['है', 'हैं'], ['में', 'मे'], ['हँसना', 'हंसना'], ['हैं।', 'है']]) {
+    assert.equal(normalizeWord(book, 'hi'), normalizeWord(heard, 'hi'), `${book} / ${heard}`);
+  }
+});
+
+test('Telugu -ము endings match the spoken -ం form', () => {
+  assert.equal(normalizeWord('పుస్తకము', 'te'), normalizeWord('పుస్తకం', 'te'));
+});
+
+test('words split or joined by speech-to-text count as correct', () => {
+  const hi = alignWords(tokenize('उसके लिए माँ ने खाना बनाया', 'hi'), tokenize('उसकेलिए मांने खाना बनाया', 'hi'));
+  assert.deepEqual(hi.status, ['correct', 'correct', 'correct', 'correct', 'correct', 'correct']);
+  assert.equal(hi.extra, 0);
+  const te = alignWords(tokenize('నానమ్మతో కలిసి', 'te'), tokenize('నానమ్మ తో కలిసి', 'te'));
+  assert.deepEqual(te.status, ['correct', 'correct']);
+});
+
+test('a perfect Hindi or Telugu reading scores 100%, even without punctuation', () => {
+  for (const p of PASSAGES.filter((x) => x.language !== 'en')) {
+    const r = scoreReading(p, p.text.replace(/[।,.!?]/g, ''), 45);
+    assert.equal(r.accuracy, 100, p.id);
+  }
+});
+
+test('real misreads in Hindi and Telugu are still caught', () => {
+  const hi = alignWords(tokenize('राम घर गया', 'hi'), tokenize('राम घड़ी गया', 'hi'));
+  assert.deepEqual(hi.status, ['correct', 'wrong', 'correct']);
+  const te = alignWords(tokenize('అమ్మ అన్నం పెట్టింది', 'te'), tokenize('అమ్మ పాలు పెట్టింది', 'te'));
+  assert.deepEqual(te.status, ['correct', 'wrong', 'correct']);
+});

@@ -70,10 +70,12 @@ The web backend never calls Groq itself. It is an **MCP client**: it calls the `
 4. The MCP server ([`mcp/server.js`](mcp/server.js)) checks the language and audio format, then ([`mcp/groq.js`](mcp/groq.js)) uploads the WAV to
    `POST https://api.groq.com/openai/v1/audio/transcriptions` as a multipart form with:
    ```
-   file=reading.wav  model=whisper-large-v3  language=te  response_format=json  temperature=0
+   file=reading.wav  model=whisper-large-v3  language=te  response_format=verbose_json  temperature=0
+   prompt=<a short neutral sentence in Telugu or Devanagari script>
    ```
+   Whisper often writes Hindi in Urdu or Roman letters, which would mark every word wrong. The neutral prompt steers it to the right script; if the text still comes back mostly in another script, the server retries once and then asks the teacher to record again rather than give a wrong score. Segments Whisper "heard" in silence (such as "धन्यवाद" or "Thank you"), stuck repeating loops and an echoed prompt are dropped.
    The tool returns `{ "text", "detected_language", "processing_ms" }`.
-5. **The passage text is never sent** (no `prompt` or hint words), so the transcript reflects what the child actually said.
+5. **The passage text is never sent** (the prompt is a fixed sentence that only sets the script), so the transcript reflects what the child actually said.
 
 If the recording is silent, the app says so and does not call the server. The backend limits the body size and rate-limits requests per IP.
 
@@ -117,9 +119,9 @@ claude mcp add --transport http vaachak http://localhost:3000/mcp --header "Auth
 
 All rules are in [`public/js/scoring.js`](public/js/scoring.js).
 
-1. **Normalise** both the passage and the transcript: lower case, strip punctuation, turn digits into number words, and fold spelling and pronunciation variants so regional speech is not penalised. Examples: nukta (ज़/ज), chandrabindu and anusvara (हँ/हं), half-nasal and anusvara (हिन्दी/हिंदी), long and short vowels (ि/ी, ు/ూ, ె/ే), श/ष/स, ण/न, ళ/ల.
+1. **Normalise** both the passage and the transcript: lower case, strip punctuation, turn digits into number words, and fold spelling and pronunciation variants so regional speech and speech-to-text spelling are not penalised. Examples: nukta (ज़/ज), chandrabindu and anusvara (हँ/हं), half-nasal and anusvara (हिन्दी/हिंदी), a nasal at the end of a word (है/हैं, में/मे), य-spellings (गयी/गई, लिये/लिए), long and short vowels (ि/ी, ు/ూ, ె/ే), Telugu -ము/-ం endings (పుస్తకము/పుస్తకం), श/ष/स, ण/न, ళ/ల.
 2. **Fuzzy match** words. Words of 4–6 characters may differ by 1 edit and longer words by 2. A single vowel-sign difference is accepted on short Hindi and Telugu words (సంత/సంతా).
-3. **Align** passage words with spoken words using word-level edit distance. Each passage word is marked correct, wrong (misread), skipped, or *not reached* (after the last word the child read). Repeated or extra words are ignored.
+3. **Align** passage words with spoken words using word-level edit distance. A word that speech-to-text splits or joins differently from the book (के लिए/केलिए, నానమ్మతో/నానమ్మ తో) still counts as correct. Each passage word is marked correct, wrong (misread), skipped, or *not reached* (after the last word the child read). Repeated or extra words are ignored.
 4. **Words correct per minute** = correct words ÷ reading time. The reading time is the stretch from the first to the last speech in the recording, so silence before the child starts does not count. Accuracy % = correct ÷ (correct + wrong + skipped).
 5. **Reading level** (`LEVEL_RULES`, easy to tune):
 
@@ -152,6 +154,7 @@ public/js/data.js      passages, questions, practice sets, sample students
 public/js/storage.js   saves the class on the device (localStorage)
 test/scoring.test.js   scoring unit tests (node --test)
 test/mcp.test.js       MCP server, transport and client tests (Groq is faked)
+test/groq.test.js      Groq request, script check and retry tests (Groq is faked)
 ```
 
 ## Notes and limits
