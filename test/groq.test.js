@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { transcribe, scriptShare } from '../mcp/groq.js';
+import { transcribe, scriptShare } from '../lib/groq.js';
 
 const WAV = Buffer.from('RIFF0000WAVEfmt ').toString('base64');
 let replies = []; // queued fake responses, one per request

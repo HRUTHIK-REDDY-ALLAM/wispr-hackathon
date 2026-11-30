@@ -2,14 +2,16 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { GET } from '../api/health.js';
+import { POST } from '../api/transcribe.js';
 
 const WAV = `UklGR${'A'.repeat(2000)}`; // passes the format check
+let groqCalls = 0;
 let server;
-let GET;
-let POST;
 
 before(async () => {
   server = http.createServer((req, res) => {
+    groqCalls++;
     req.resume();
     req.on('end', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -18,9 +20,6 @@ before(async () => {
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   process.env.GROQ_API_BASE = `http://127.0.0.1:${server.address().port}`;
-  delete process.env.MCP_SERVER_URL;
-  ({ GET } = await import('../api/health.js'));
-  ({ POST } = await import('../api/transcribe.js'));
 });
 after(() => new Promise((r) => server.close(r)));
 
@@ -32,20 +31,17 @@ const post = (body) => POST(new Request('http://x/api/transcribe', {
 
 test('health says when GROQ_API_KEY is missing, and that it is ready once set', async () => {
   delete process.env.GROQ_API_KEY;
-  let res = await GET();
-  let data = await res.json();
-  assert.equal(res.status, 200);
+  let data = await GET().json();
   assert.equal(data.speechServiceReady, false);
   assert.match(data.speechServiceMessage, /GROQ_API_KEY/);
-  assert.doesNotMatch(data.speechServiceMessage, /wispr/i);
+  assert.doesNotMatch(data.speechServiceMessage, /wispr|mcp/i);
 
   process.env.GROQ_API_KEY = 'gsk_test';
-  res = await GET();
-  data = await res.json();
+  data = await GET().json();
   assert.equal(data.speechServiceReady, true);
 });
 
-test('transcribe returns the text through the in-process MCP server', async () => {
+test('transcribe sends the recording to Groq and returns the text', async () => {
   process.env.GROQ_API_KEY = 'gsk_test';
   const res = await post({ audio: WAV, language: 'te' });
   assert.equal(res.status, 200);
@@ -54,10 +50,22 @@ test('transcribe returns the text through the in-process MCP server', async () =
   assert.equal(data.detectedLanguage, 'te');
 });
 
-test('transcribe rejects bad input with a message for the teacher', async () => {
+test('transcribe says the service is not set up when GROQ_API_KEY is missing', async () => {
+  delete process.env.GROQ_API_KEY;
+  const res = await post({ audio: WAV, language: 'hi' });
+  assert.equal(res.status, 503);
+  assert.match((await res.json()).error, /GROQ_API_KEY/);
+  process.env.GROQ_API_KEY = 'gsk_test';
+});
+
+test('transcribe rejects bad input without calling Groq', async () => {
+  const before = groqCalls;
   let res = await post('{not json');
   assert.equal(res.status, 400);
   res = await post({ audio: 'x', language: 'hi' });
-  assert.equal(res.status, 502);
+  assert.equal(res.status, 400);
   assert.match((await res.json()).error, /WAV/);
+  res = await post({ audio: WAV, language: 'fr' });
+  assert.equal(res.status, 400);
+  assert.equal(groqCalls, before);
 });

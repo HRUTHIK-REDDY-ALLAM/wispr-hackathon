@@ -198,7 +198,7 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
-/** Sends a recording to our backend, which transcribes it with Groq through the Vaachak MCP server. */
+/** Sends a recording to our backend, which transcribes it with Groq Whisper. */
 export async function transcribe(base64, language) {
   let res;
   try {

@@ -2,7 +2,7 @@
 
 A simple, mobile-friendly web app that helps government school teachers in India check how well children read aloud, in **Hindi, Telugu and English**.
 
-- **Speech-to-text:** only [Groq's speech-to-text API](https://console.groq.com/docs/speech-to-text) (OpenAI's open Whisper model, hosted by Groq), offered to the app as a tool on Vaachak's own **MCP server** (Model Context Protocol). No other AI service is used.
+- **Speech-to-text:** only [Groq's speech-to-text API](https://console.groq.com/docs/speech-to-text) (OpenAI's open Whisper model, hosted by Groq), called by the app's backend. No other AI service is used.
 - **Scoring:** plain rules in code (text normalisation, edit distance and word-by-word alignment).
 - **Text-to-speech:** the browser's built-in voice (questions and the result summary).
 
@@ -25,18 +25,16 @@ Needs **Node.js 20.12 or newer**. There are no npm packages to install.
 
 ```bash
 cp .env.example .env        # then put your Groq API key in .env
-npm start                   # web app at http://localhost:3000, MCP server at /mcp
-npm test                    # scoring, MCP and Vercel function tests
+npm start                   # web app at http://localhost:3000
+npm test                    # scoring, Groq and Vercel function tests
 ```
 
 `.env`:
 
 ```
-GROQ_API_KEY=gsk_your-key-here   # read only by the MCP server
+GROQ_API_KEY=gsk_your-key-here   # read only by the backend, never sent to the browser
 GROQ_STT_MODEL=whisper-large-v3  # optional
-MCP_AUTH_TOKEN=                  # optional: bearer token for /mcp (see below)
-MCP_SERVER_URL=                  # optional: use an MCP server running elsewhere
-PORT=3000
+PORT=3000                        # optional
 ```
 
 Get a Groq API key at [console.groq.com/keys](https://console.groq.com/keys) (free tier available). The key starts with `gsk_` and is shown only once.
@@ -59,71 +57,32 @@ Vercel does not run `server.js` (it only runs short-lived functions), so the rep
 2. In **Settings → Environment Variables**, add `GROQ_API_KEY` (and optionally `GROQ_STT_MODEL`) for Production and Preview.
 3. Redeploy. The yellow "speech service is not set up" banner disappears once `/api/health` finds the key.
 
-Each function hosts the Vaachak MCP server in-process and calls its tools with the same MCP JSON-RPC messages, without HTTP, because a function cannot call an MCP endpoint inside itself. Set `MCP_SERVER_URL` and `MCP_AUTH_TOKEN` to use an MCP server running elsewhere instead. The `/mcp` endpoint for other MCP clients is only available with `npm start`. Vercel caps request bodies at 4.5 MB, which is plenty for a 60-second recording (about 2.6 MB).
+Vercel caps request bodies at 4.5 MB, which is plenty for a 60-second recording (about 2.6 MB).
 
-## Architecture: Groq speech-to-text through MCP
+## Architecture: Groq speech-to-text
 
 ```
-browser ──POST /api/transcribe──▶ web backend ──MCP tools/call──▶ Vaachak MCP server ──▶ Groq API (Whisper)
-         { audio, language }      (MCP client)   transcribe_reading   (holds GROQ_API_KEY)
+browser ──POST /api/transcribe──▶ backend ──▶ Groq API (Whisper)
+         { audio, language }      (holds GROQ_API_KEY)
 ```
 
-The web backend never calls Groq itself. It is an **MCP client**: it calls the `transcribe_reading` tool on Vaachak's **MCP server**, and only that server holds the Groq key and talks to Groq. The same server can be used by any other MCP client (Claude, an IDE, an agent).
+The backend is `server.js` with `npm start`, or the functions in `api/` on Vercel. Both use the same code in [`lib/api.js`](lib/api.js) and [`lib/groq.js`](lib/groq.js).
 
 1. The browser records with `MediaRecorder`, decodes the audio, resamples it to **16 kHz mono 16-bit PCM WAV** and base64-encodes it.
-2. The browser sends `{ audio, language }` to the web backend (`POST /api/transcribe`). The browser never sees any key.
-3. The backend's MCP client ([`mcp/client.js`](mcp/client.js)) calls the tool over MCP (JSON-RPC 2.0, Streamable HTTP):
-   ```json
-   { "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-     "params": { "name": "transcribe_reading", "arguments": { "audio_base64": "<base64 wav>", "language": "te" } } }
-   ```
-4. The MCP server ([`mcp/server.js`](mcp/server.js)) checks the language and audio format, then ([`mcp/groq.js`](mcp/groq.js)) uploads the WAV to
+2. The browser sends `{ audio, language }` to the backend (`POST /api/transcribe`). The browser never sees any key.
+3. The backend checks the language and audio format, then uploads the WAV to
    `POST https://api.groq.com/openai/v1/audio/transcriptions` as a multipart form with:
    ```
    file=reading.wav  model=whisper-large-v3  language=te  response_format=verbose_json  temperature=0
    prompt=<a short neutral sentence in Telugu or Devanagari script>
    ```
-   Whisper often writes Hindi in Urdu or Roman letters, which would mark every word wrong. The neutral prompt steers it to the right script; if the text still comes back mostly in another script, the server retries once and then asks the teacher to record again rather than give a wrong score. Segments Whisper "heard" in silence (such as "धन्यवाद" or "Thank you"), stuck repeating loops and an echoed prompt are dropped.
-   The tool returns `{ "text", "detected_language", "processing_ms" }`.
-5. **The passage text is never sent** (the prompt is a fixed sentence that only sets the script), so the transcript reflects what the child actually said.
+   Whisper often writes Hindi in Urdu or Roman letters, which would mark every word wrong. The neutral prompt steers it to the right script; if the text still comes back mostly in another script, the backend retries once and then asks the teacher to record again rather than give a wrong score. Segments Whisper "heard" in silence (such as "धन्यवाद" or "Thank you"), stuck repeating loops and an echoed prompt are dropped.
+   The backend returns `{ "text", "detectedLanguage", "processingMs" }`.
+4. **The passage text is never sent** (the prompt is a fixed sentence that only sets the script), so the transcript reflects what the child actually said.
 
-If the recording is silent, the app says so and does not call the server. The backend limits the body size and rate-limits requests per IP.
+If the recording is silent, the app says so and does not call the server. The backend limits the body size and rate-limits requests per IP. `GET /api/health` says whether `GROQ_API_KEY` is set; the app shows a warning banner when it is not.
 
-### MCP tools
-
-| Tool | Input | Output |
-| --- | --- | --- |
-| `transcribe_reading` | `audio_base64` (16 kHz WAV, base64), `language` (`hi`, `te` or `en`) | `text`, `detected_language`, `processing_ms` |
-| `speech_service_status` | none | `ready`, `message` (used by `/api/health` and the app's warning banner) |
-
-The server is hand-written (no SDK, still zero npm packages). It supports MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and two transports:
-
-- **Streamable HTTP** at `POST /mcp`, inside the web server. Every request needs `Authorization: Bearer <MCP_AUTH_TOKEN>`. If `MCP_AUTH_TOKEN` is empty, a random token is made at startup, so `/mcp` can only be used by the web app itself. Set the token to let other MCP clients connect.
-- **stdio**, for clients that start a local process: `npm run mcp` (or `node mcp/stdio.js`). It reads `GROQ_API_KEY` from this folder's `.env`.
-
-To run the MCP server apart from the web app (for example one MCP server shared by many schools' web apps), run Vaachak with `GROQ_API_KEY` and `MCP_AUTH_TOKEN` on the speech server, and set `MCP_SERVER_URL=https://<that host>/mcp` and the same `MCP_AUTH_TOKEN` on the web app. The web app then needs no Groq key.
-
-### Use the tools from Claude
-
-Claude Code, over stdio:
-
-```bash
-claude mcp add vaachak -- node /full/path/to/vaachak/mcp/stdio.js
-```
-
-Claude Desktop (`claude_desktop_config.json`):
-
-```json
-{ "mcpServers": { "vaachak": { "command": "node", "args": ["C:/full/path/to/vaachak/mcp/stdio.js"] } } }
-```
-
-Over HTTP, with `MCP_AUTH_TOKEN` set in `.env`:
-
-```bash
-claude mcp add --transport http vaachak http://localhost:3000/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
-```
-
-**Switching speech service** only means changing [`mcp/groq.js`](mcp/groq.js): the MCP tools, the web app and the scoring stay the same.
+**Switching speech service** only means changing [`lib/groq.js`](lib/groq.js): the web app and the scoring stay the same.
 
 ## How scoring works (no AI)
 
@@ -148,17 +107,13 @@ The WCPM targets are scaled for Hindi (×0.85) and Telugu (×0.65), because word
 ## Project layout
 
 ```
-server.js              web backend: static files, /api/transcribe and /api/health (MCP client), hosts /mcp
+server.js              backend for `npm start`: static files, /api/transcribe, /api/health
 api/health.js          Vercel function for /api/health
 api/transcribe.js      Vercel function for /api/transcribe
 vercel.json            Vercel settings: serve public/, function time limit, headers
-mcp/server.js          MCP server: tools, JSON-RPC handling, Streamable HTTP transport
-mcp/stdio.js           MCP server over stdio (npm run mcp)
-mcp/client.js          small MCP clients (HTTP, and in-process for Vercel) used by the web backend
-mcp/groq.js            Groq speech-to-text API (only the MCP server uses it)
 lib/api.js             /api/health and /api/transcribe logic shared by server.js and the Vercel functions
-lib/serverless.js      Vercel setup: in-process MCP server, JSON helpers
-lib/http.js            JSON response and body helpers
+lib/groq.js            Groq speech-to-text API (Whisper)
+lib/http.js            JSON response and body helpers for server.js
 public/index.html      app shell
 public/css/style.css   mobile-first styles
 public/js/app.js       screens and flow
@@ -168,7 +123,6 @@ public/js/speech.js    browser text-to-speech
 public/js/data.js      passages, questions, practice sets, sample students
 public/js/storage.js   saves the class on the device (localStorage)
 test/scoring.test.js   scoring unit tests (node --test)
-test/mcp.test.js       MCP server, transport and client tests (Groq is faked)
 test/groq.test.js      Groq request, script check and retry tests (Groq is faked)
 test/vercel.test.js    Vercel function tests (Groq is faked)
 ```
