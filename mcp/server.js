@@ -82,7 +82,7 @@ export function createMcpServer({ transcribe = groq.transcribe, isConfigured = g
         ready,
         message: ready
           ? 'Groq speech-to-text is set up.'
-          : 'The speech service is not set up. Add GROQ_API_KEY to the .env file of the MCP server and restart it.',
+          : "The speech service is not set up. Add GROQ_API_KEY to the server's environment (the .env file, or Environment Variables in Vercel) and restart or redeploy it.",
       });
     }
 
@@ -90,7 +90,7 @@ export function createMcpServer({ transcribe = groq.transcribe, isConfigured = g
     const problem = recordingProblem(args);
     if (problem) return toolError(problem);
     if (!isConfigured()) {
-      return toolError('The speech service is not set up. Add GROQ_API_KEY to the .env file on the server.');
+      return toolError("The speech service is not set up. Add GROQ_API_KEY to the server's environment (the .env file, or Environment Variables in Vercel).");
     }
     try {
       const r = await transcribe(args.audio_base64, args.language);

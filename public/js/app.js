@@ -71,7 +71,7 @@ function speechBanner() {
   if (speechServiceReady) return '';
   const why = speechServiceMessage
     ? esc(speechServiceMessage)
-    : "The speech service is not set up yet. Add <code>GROQ_API_KEY</code> to the MCP server's <code>.env</code> file and restart it.";
+    : "The speech service is not set up yet. Add <code>GROQ_API_KEY</code> to the server's environment (the <code>.env</code> file, or Environment Variables in Vercel) and restart or redeploy it.";
   return `<div class="banner warn">${icon('alert')}<span>Recordings cannot be scored right now. ${why}</span></div>`;
 }
 

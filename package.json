@@ -10,6 +10,6 @@
   "scripts": {
     "start": "node server.js",
     "mcp": "node mcp/stdio.js",
-    "test": "node --test test/scoring.test.js test/mcp.test.js test/groq.test.js"
+    "test": "node --test test/scoring.test.js test/mcp.test.js test/groq.test.js test/vercel.test.js"
   }
 }

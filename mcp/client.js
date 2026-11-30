@@ -78,12 +78,37 @@ export function createMcpClient({ url, authToken, clientInfo = { name: 'vaachak-
         if (err instanceof SessionExpired && attempt === 0) continue; // server forgot our session: start a new one
         throw err;
       }
-      const text = (result.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-      if (result.isError) throw new McpToolError(text || `The ${name} tool failed.`);
-      if (result.structuredContent) return result.structuredContent;
-      try { return JSON.parse(text); } catch { return { text }; }
+      return toolOutput(name, result);
     }
   }
 
+  return { callTool };
+}
+
+/** Turns a tools/call result into the tool's structured output, or throws McpToolError. */
+function toolOutput(name, result) {
+  const text = (result.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+  if (result.isError) throw new McpToolError(text || `The ${name} tool failed.`);
+  if (result.structuredContent) return result.structuredContent;
+  try { return JSON.parse(text); } catch { return { text }; }
+}
+
+/**
+ * MCP client for a server in the same process (from createMcpServer). It sends
+ * the same JSON-RPC messages, without HTTP. Used on serverless hosts such as
+ * Vercel, where a function cannot call an MCP endpoint inside itself.
+ */
+export function createInProcessMcpClient(mcp) {
+  let nextId = 1;
+  async function callTool(name, args = {}, { timeoutMs = 60000 } = {}) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error('The MCP tool call timed out.'), { name: 'TimeoutError' })), timeoutMs);
+    });
+    const call = mcp.handleMessage({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name, arguments: args } });
+    const reply = await Promise.race([call, timeout]).finally(() => clearTimeout(timer));
+    if (reply.error) throw new Error(`MCP error ${reply.error.code}: ${reply.error.message}`);
+    return toolOutput(name, reply.result);
+  }
   return { callTool };
 }

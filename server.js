@@ -14,13 +14,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendJson, readJsonBody } from './lib/http.js';
 import { createMcpServer, createHttpHandler } from './mcp/server.js';
-import { createMcpClient, McpToolError } from './mcp/client.js';
+import { createMcpClient } from './mcp/client.js';
+import * as api from './lib/api.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file: use real environment variables */ }
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_BODY_BYTES = 12 * 1024 * 1024; // 60 s of 16 kHz WAV is ~2.6 MB as base64
+const { MAX_BODY_BYTES } = api;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 
 // ---------- MCP ----------
@@ -42,17 +43,7 @@ const mcpClient = createMcpClient({
   authToken: MCP_AUTH_TOKEN,
 });
 
-const UNREACHABLE = 'The speech service (MCP server) cannot be reached. Please try again later.';
-
-async function speechServiceStatus() {
-  try {
-    const status = await mcpClient.callTool('speech_service_status', {}, { timeoutMs: 5000 });
-    return { ready: Boolean(status.ready), message: status.message || '' };
-  } catch (err) {
-    console.error('[mcp status]', err.message);
-    return { ready: false, message: UNREACHABLE };
-  }
-}
+const callTool = (name, args, opts) => mcpClient.callTool(name, args, opts);
 
 // ---------- HTTP ----------
 
@@ -67,19 +58,9 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
-// A small per-IP limit so an exposed server cannot burn through the Groq quota.
-const hits = new Map();
-function rateLimited(ip, limit = 40, windowMs = 60_000) {
-  const now = Date.now();
-  const recent = (hits.get(ip) || []).filter((t) => now - t < windowMs);
-  recent.push(now);
-  hits.set(ip, recent);
-  return recent.length > limit;
-}
-
 // The browser sends { audio, language }. The MCP tool checks both and calls Groq.
 async function handleTranscribe(req, res) {
-  if (rateLimited(req.socket.remoteAddress || 'unknown')) {
+  if (api.rateLimited(req.socket.remoteAddress || 'unknown')) {
     return sendJson(res, 429, { error: 'Too many recordings in a minute. Please wait a moment.' });
   }
 
@@ -87,20 +68,8 @@ async function handleTranscribe(req, res) {
   try { body = await readJsonBody(req, MAX_BODY_BYTES); }
   catch (err) { return sendJson(res, err.status || 400, { error: err.status === 413 ? 'Recording is too large.' : err.message }); }
 
-  const { audio, language } = body || {};
-  try {
-    const result = await mcpClient.callTool('transcribe_reading', { audio_base64: audio, language }, { timeoutMs: 60000 });
-    sendJson(res, 200, {
-      text: typeof result.text === 'string' ? result.text : '',
-      detectedLanguage: result.detected_language || language,
-      processingMs: result.processing_ms ?? null,
-    });
-  } catch (err) {
-    if (err instanceof McpToolError) return sendJson(res, 502, { error: err.message });
-    const timedOut = err.name === 'TimeoutError' || err.name === 'AbortError';
-    console.error('[transcribe]', timedOut ? 'timeout' : err.message);
-    sendJson(res, 502, { error: timedOut ? 'The speech service took too long. Please try again.' : UNREACHABLE });
-  }
+  const { status, body: reply } = await api.transcribe(callTool, body);
+  sendJson(res, status, reply);
 }
 
 async function serveStatic(req, res) {
@@ -127,8 +96,8 @@ const server = http.createServer(async (req, res) => {
 
   const { pathname } = new URL(req.url, 'http://localhost');
   if (pathname === '/api/health' && req.method === 'GET') {
-    const status = await speechServiceStatus();
-    return sendJson(res, 200, { ok: true, speechServiceReady: status.ready, speechServiceMessage: status.message });
+    const { status, body } = await api.health(callTool);
+    return sendJson(res, status, body);
   }
   if (pathname === '/mcp' && handleMcp) return handleMcp(req, res);
   if (pathname === '/api/transcribe') {
@@ -150,6 +119,6 @@ server.listen(PORT, async () => {
     console.log(`Using the MCP server at ${REMOTE_MCP_URL}`);
     if (!CONFIGURED_MCP_TOKEN) console.warn('MCP_AUTH_TOKEN is not set: the remote MCP server will reject requests.');
   }
-  const status = await speechServiceStatus();
+  const status = await api.speechServiceStatus(callTool);
   if (!status.ready) console.warn(`Speech service not ready: ${status.message}`);
 });

@@ -26,7 +26,7 @@ Needs **Node.js 20.12 or newer**. There are no npm packages to install.
 ```bash
 cp .env.example .env        # then put your Groq API key in .env
 npm start                   # web app at http://localhost:3000, MCP server at /mcp
-npm test                    # scoring and MCP unit tests
+npm test                    # scoring, MCP and Vercel function tests
 ```
 
 `.env`:
@@ -50,6 +50,16 @@ cloudflared tunnel --url http://localhost:3000
 ```
 
 Open the HTTPS link in Chrome on the phone and use **Add to Home screen** for an app-like icon.
+
+### On Vercel
+
+Vercel does not run `server.js` (it only runs short-lived functions), so the repository also has two Vercel functions, [`api/health.js`](api/health.js) and [`api/transcribe.js`](api/transcribe.js). Vercel serves `public/` as the site and these functions as `/api/health` and `/api/transcribe` ([`vercel.json`](vercel.json)).
+
+1. Import the GitHub repository in Vercel. Leave the framework as **Other** and the build command empty.
+2. In **Settings → Environment Variables**, add `GROQ_API_KEY` (and optionally `GROQ_STT_MODEL`) for Production and Preview.
+3. Redeploy. The yellow "speech service is not set up" banner disappears once `/api/health` finds the key.
+
+Each function hosts the Vaachak MCP server in-process and calls its tools with the same MCP JSON-RPC messages, without HTTP, because a function cannot call an MCP endpoint inside itself. Set `MCP_SERVER_URL` and `MCP_AUTH_TOKEN` to use an MCP server running elsewhere instead. The `/mcp` endpoint for other MCP clients is only available with `npm start`. Vercel caps request bodies at 4.5 MB, which is plenty for a 60-second recording (about 2.6 MB).
 
 ## Architecture: Groq speech-to-text through MCP
 
@@ -139,10 +149,15 @@ The WCPM targets are scaled for Hindi (×0.85) and Telugu (×0.65), because word
 
 ```
 server.js              web backend: static files, /api/transcribe and /api/health (MCP client), hosts /mcp
+api/health.js          Vercel function for /api/health
+api/transcribe.js      Vercel function for /api/transcribe
+vercel.json            Vercel settings: serve public/, function time limit, headers
 mcp/server.js          MCP server: tools, JSON-RPC handling, Streamable HTTP transport
 mcp/stdio.js           MCP server over stdio (npm run mcp)
-mcp/client.js          small MCP client used by the web backend
+mcp/client.js          small MCP clients (HTTP, and in-process for Vercel) used by the web backend
 mcp/groq.js            Groq speech-to-text API (only the MCP server uses it)
+lib/api.js             /api/health and /api/transcribe logic shared by server.js and the Vercel functions
+lib/serverless.js      Vercel setup: in-process MCP server, JSON helpers
 lib/http.js            JSON response and body helpers
 public/index.html      app shell
 public/css/style.css   mobile-first styles
@@ -155,6 +170,7 @@ public/js/storage.js   saves the class on the device (localStorage)
 test/scoring.test.js   scoring unit tests (node --test)
 test/mcp.test.js       MCP server, transport and client tests (Groq is faked)
 test/groq.test.js      Groq request, script check and retry tests (Groq is faked)
+test/vercel.test.js    Vercel function tests (Groq is faked)
 ```
 
 ## Notes and limits
