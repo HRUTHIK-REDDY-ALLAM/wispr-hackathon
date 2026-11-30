@@ -21,6 +21,16 @@ A simple, mobile-friendly web app that helps government school teachers in India
 
 ## Run it
 
+### With Docker (one command)
+
+```bash
+docker compose up --build   # then open http://localhost:3000
+```
+
+No key and no `.env` file are needed to start. Without `GROQ_API_KEY` the app opens normally and the reading screens show a "speech service is not set up" message. To turn speech-to-text on, copy `.env.example` to `.env`, put your Groq key in it and run the command again. Compose reads `.env` automatically, and the key is never copied into the image.
+
+### With Node.js
+
 Needs **Node.js 20.12 or newer**. There are no npm packages to install.
 
 ```bash
@@ -108,6 +118,8 @@ The WCPM targets are scaled for Hindi (×0.85) and Telugu (×0.65), because word
 
 ```
 server.js              backend for `npm start`: static files, /api/transcribe, /api/health
+docker-compose.yml     `docker compose up --build` starts the app on port 3000
+Dockerfile             Node 22 image with server.js, lib/ and public/ (no secrets copied in)
 api/health.js          Vercel function for /api/health
 api/transcribe.js      Vercel function for /api/transcribe
 vercel.json            Vercel settings: serve public/, function time limit, headers
